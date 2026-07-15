@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import engegovData from "./data/engegov-obras.json";
 import { haversineDistanceKm } from "./lib/haversine.mjs";
-import { buildExcelXml, buildPrintableReport } from "./lib/exports.mjs";
+import { buildExcelXml, buildPrintableReport, buildWorkPrintableReport } from "./lib/exports.mjs";
 
 type Work = {
   key: string;
@@ -183,6 +183,17 @@ export default function Home() {
     setExportMessage("Relatório preparado. Na janela de impressão, escolha ‘Salvar como PDF’. ");
   }
 
+  function exportWorkPdf(work: Work) {
+    const report = window.open("", "_blank");
+    if (!report) {
+      setExportMessage("O navegador bloqueou a janela do PDF. Autorize pop-ups e tente novamente.");
+      return;
+    }
+    report.opener = null;
+    report.document.write(buildWorkPrintableReport(work));
+    report.document.close();
+  }
+
   return (
     <main>
       <div className="prototype">Protótipo acadêmico · proposta de redesign, sem vínculo com o portal oficial</div>
@@ -311,7 +322,7 @@ export default function Home() {
         <section className="contract-section"><h3>Fornecedor</h3><dl><div><dt>Empresa</dt><dd>{selected.supplier ?? "Não informado"}</dd></div><div><dt>CNPJ</dt><dd>{selected.supplierTaxId ?? "Não informado"}</dd></div></dl></section>
         <section className="contract-section"><h3>Dados da contratação</h3><dl><div><dt>Número da licitação</dt><dd>{selected.procurementNumber ?? "Não cadastrado"}</dd></div><div><dt>Número do contrato</dt><dd>{selected.contractNumber ?? "Não cadastrado"}</dd></div><div><dt>Data do contrato</dt><dd>{selected.contractDate ?? "Não informada"}</dd></div><div><dt>Ordem de serviço</dt><dd>{selected.serviceOrder ?? "Não informada"}</dd></div><div><dt>Início da obra</dt><dd>{selected.workStartDate ?? "Não informado"}</dd></div><div><dt>Limite de execução</dt><dd>{selected.executionDeadline ?? "Não informado"}</dd></div><div><dt>Término do contrato</dt><dd>{selected.contractEndDate ?? "Não informado"}</dd></div><div><dt>Tipo de recurso</dt><dd>{selected.resourceType ?? "Não informado"}</dd></div></dl></section>
         <section className="contract-section"><h3>Obra e acompanhamento</h3><dl><div><dt>Localização</dt><dd>{selected.address || "Não informada"}</dd></div><div><dt>Secretaria</dt><dd>{selected.department}</dd></div><div><dt>Tipo de intervenção</dt><dd>{selected.type || "Não informado"}</dd></div><div><dt>Progresso informado</dt><dd>{selected.progress !== null ? `${selected.progress}%` : "Não informado"}</dd></div><div><dt>Último registro</dt><dd>{selected.referenceDateLabel ?? "Data não informada"}</dd></div><div><dt>Medições registradas</dt><dd>{selected.measurements ?? "Não informado"}</dd></div></dl></section>
-        <p className="modal-note">Dados sincronizados diretamente do catálogo público EngeGOV. Valores, datas e informações contratuais são apresentados conforme o cadastro oficial.</p><a className="source-link" href={`https://www.google.com/maps?q=${selected.latitude},${selected.longitude}`} target="_blank" rel="noreferrer">Visualizar endereço no mapa ↗</a><a className="source-link" href="https://engegov.blumenau.sc.gov.br/portal-engegov/dashboard.xhtml?cidade=4898" target="_blank" rel="noreferrer">Consultar no EngeGOV ↗</a><button className="primary" onClick={() => setSelected(null)}>Fechar</button></section></div>}
+        <p className="modal-note">Dados sincronizados diretamente do catálogo público EngeGOV. Valores, datas e informações contratuais são apresentados conforme o cadastro oficial.</p><a className="source-link" href={`https://www.google.com/maps?q=${selected.latitude},${selected.longitude}`} target="_blank" rel="noreferrer">Visualizar endereço no mapa ↗</a><a className="source-link" href="https://engegov.blumenau.sc.gov.br/portal-engegov/dashboard.xhtml?cidade=4898" target="_blank" rel="noreferrer">Consultar no EngeGOV ↗</a><div className="modal-actions"><button className="pdf-button" onClick={() => exportWorkPdf(selected)}>Gerar PDF</button><button className="primary" onClick={() => setSelected(null)}>Fechar</button></div></section></div>}
     </main>
   );
 }

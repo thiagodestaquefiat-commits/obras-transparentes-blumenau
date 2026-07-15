@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { haversineDistanceKm } from "../app/lib/haversine.mjs";
-import { buildExcelXml, buildPrintableReport } from "../app/lib/exports.mjs";
+import { buildExcelXml, buildPrintableReport, buildWorkPrintableReport } from "../app/lib/exports.mjs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
@@ -48,10 +48,13 @@ test("builds filtered Excel and printable PDF reports", () => {
   const sample = [{ id: "3913", status: "Em andamento", title: "Passarela", address: "Rua Paraguay", department: "SEPLAN", type: "Projeto", progress: 34, supplier: "Figueroa", supplierTaxId: "50.017.798/0001-52", contractNumber: "017/2026", totalContracted: 205000, executedValue: 70000, contractBalance: 135000, workStartDate: "30/03/2026", executionDeadline: "28/06/2026", contractEndDate: "22/12/2026", resourceType: "Recurso ordinário", latitude: -26.919, longitude: -49.06 }];
   const xls = buildExcelXml(sample, "1 obra; período de teste");
   const pdf = buildPrintableReport(sample, "1 obra; período de teste");
+  const workPdf = buildWorkPrintableReport({ ...sample[0], procurementNumber: null, contractDate: "27/03/2026", serviceOrder: "001/2026", referenceDateLabel: "22/12/2026", measurements: 1 });
   assert.match(xls, /Excel\.Sheet/);
   assert.match(xls, /205000/);
   assert.match(pdf, /window\.print/);
   assert.match(pdf, /Passarela/);
+  assert.match(workPdf, /Dados da contratação/);
+  assert.match(workPdf, /R\$&nbsp;205\.000,00|R\$\s*205\.000,00/);
 });
 
 test("keeps the imported EngeGOV data complete and source-backed", async () => {
