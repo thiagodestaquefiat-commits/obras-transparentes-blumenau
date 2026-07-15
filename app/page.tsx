@@ -19,6 +19,19 @@ type Work = {
   knownDates: string[];
   latitude: number;
   longitude: number;
+  supplier: string | null;
+  supplierTaxId: string | null;
+  procurementNumber: string | null;
+  contractNumber: string | null;
+  contractDate: string | null;
+  serviceOrder: string | null;
+  totalContracted: number | null;
+  executedValue: number | null;
+  contractBalance: number | null;
+  workStartDate: string | null;
+  executionDeadline: string | null;
+  contractEndDate: string | null;
+  resourceType: string | null;
 };
 
 type UserLocation = { latitude: number; longitude: number };
@@ -38,6 +51,10 @@ function governmentTerm(year: number) {
 
 function percentage(value: number, total: number) {
   return total ? `${((value / total) * 100).toFixed(2).replace(".", ",")}%` : "0,00%";
+}
+
+function formatCurrency(value: number | null) {
+  return value === null ? "Não informado" : new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
 }
 
 export default function Home() {
@@ -251,7 +268,12 @@ export default function Home() {
 
       <footer><div className="brand inverse"><span className="brand-mark">B</span><span><strong>Blumenau</strong><small>Prefeitura Municipal</small></span></div><p>Praça Victor Konder, 2 · Centro · Blumenau — SC · CEP 89010-904</p><p>Protótipo acadêmico de interface · Dados ilustrativos baseados no portal EngeGOV</p></footer>
 
-      {selected && <div className="modal-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && setSelected(null)}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button className="modal-close" onClick={() => setSelected(null)} aria-label="Fechar detalhes">×</button><span className="eyebrow">Obra #{selected.id}</span><h2 id="modal-title">{selected.title}</h2><div className={`badge ${selected.status.toLowerCase().replace(" ", "-").normalize("NFD").replace(/[\u0300-\u036f]/g, "")}`}>{selected.status}</div><dl><div><dt>Localização</dt><dd>{selected.address || "Não informada"}</dd></div><div><dt>Secretaria</dt><dd>{selected.department}</dd></div><div><dt>Tipo de intervenção</dt><dd>{selected.type}</dd></div><div><dt>Progresso informado</dt><dd>{selected.progress !== null ? `${selected.progress}%` : "Não informado"}</dd></div><div><dt>Último registro</dt><dd>{selected.referenceDateLabel ?? "Data não informada"}</dd></div><div><dt>Medições registradas</dt><dd>{selected.measurements ?? "Não informado"}</dd></div></dl><p className="modal-note">Dados sincronizados diretamente do catálogo público EngeGOV. As datas usadas no filtro vêm dos registros de contrato, execução e medições disponíveis no detalhe da obra.</p><a className="source-link" href="https://engegov.blumenau.sc.gov.br/portal-engegov/dashboard.xhtml?cidade=4898" target="_blank" rel="noreferrer">Consultar no EngeGOV ↗</a><button className="primary" onClick={() => setSelected(null)}>Fechar</button></section></div>}
+      {selected && <div className="modal-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && setSelected(null)}><section className="modal contract-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button className="modal-close" onClick={() => setSelected(null)} aria-label="Fechar detalhes">×</button><span className="eyebrow">Obra #{selected.id}</span><h2 id="modal-title">{selected.title}</h2><div className={`badge ${selected.status.toLowerCase().replace(" ", "-").normalize("NFD").replace(/[\u0300-\u036f]/g, "")}`}>{selected.status}</div>
+        <div className="financial-overview" aria-label="Resumo financeiro do contrato"><article><small>Valor total contratado</small><strong>{formatCurrency(selected.totalContracted)}</strong></article><article><small>Valor executado (medido)</small><strong>{formatCurrency(selected.executedValue)}</strong></article><article><small>Saldo do contrato</small><strong>{formatCurrency(selected.contractBalance)}</strong></article>{selected.totalContracted !== null && selected.executedValue !== null && <div className="financial-progress"><i style={{ width: `${Math.min(100, (selected.executedValue / selected.totalContracted) * 100)}%` }} /><span>{percentage(selected.executedValue, selected.totalContracted)} medido</span></div>}</div>
+        <section className="contract-section"><h3>Fornecedor</h3><dl><div><dt>Empresa</dt><dd>{selected.supplier ?? "Não informado"}</dd></div><div><dt>CNPJ</dt><dd>{selected.supplierTaxId ?? "Não informado"}</dd></div></dl></section>
+        <section className="contract-section"><h3>Dados da contratação</h3><dl><div><dt>Número da licitação</dt><dd>{selected.procurementNumber ?? "Não cadastrado"}</dd></div><div><dt>Número do contrato</dt><dd>{selected.contractNumber ?? "Não cadastrado"}</dd></div><div><dt>Data do contrato</dt><dd>{selected.contractDate ?? "Não informada"}</dd></div><div><dt>Ordem de serviço</dt><dd>{selected.serviceOrder ?? "Não informada"}</dd></div><div><dt>Início da obra</dt><dd>{selected.workStartDate ?? "Não informado"}</dd></div><div><dt>Limite de execução</dt><dd>{selected.executionDeadline ?? "Não informado"}</dd></div><div><dt>Término do contrato</dt><dd>{selected.contractEndDate ?? "Não informado"}</dd></div><div><dt>Tipo de recurso</dt><dd>{selected.resourceType ?? "Não informado"}</dd></div></dl></section>
+        <section className="contract-section"><h3>Obra e acompanhamento</h3><dl><div><dt>Localização</dt><dd>{selected.address || "Não informada"}</dd></div><div><dt>Secretaria</dt><dd>{selected.department}</dd></div><div><dt>Tipo de intervenção</dt><dd>{selected.type || "Não informado"}</dd></div><div><dt>Progresso informado</dt><dd>{selected.progress !== null ? `${selected.progress}%` : "Não informado"}</dd></div><div><dt>Último registro</dt><dd>{selected.referenceDateLabel ?? "Data não informada"}</dd></div><div><dt>Medições registradas</dt><dd>{selected.measurements ?? "Não informado"}</dd></div></dl></section>
+        <p className="modal-note">Dados sincronizados diretamente do catálogo público EngeGOV. Valores, datas e informações contratuais são apresentados conforme o cadastro oficial.</p><a className="source-link" href={`https://www.google.com/maps?q=${selected.latitude},${selected.longitude}`} target="_blank" rel="noreferrer">Visualizar endereço no mapa ↗</a><a className="source-link" href="https://engegov.blumenau.sc.gov.br/portal-engegov/dashboard.xhtml?cidade=4898" target="_blank" rel="noreferrer">Consultar no EngeGOV ↗</a><button className="primary" onClick={() => setSelected(null)}>Fechar</button></section></div>}
     </main>
   );
 }

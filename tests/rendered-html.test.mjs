@@ -49,6 +49,14 @@ test("keeps the imported EngeGOV data complete and source-backed", async () => {
   assert.equal(data.works.filter((work) => work.referenceDate).length, 481);
   assert.equal(data.works.filter((work) => !work.referenceDate).length, 2);
   assert.equal(data.works.filter((work) => Number.isFinite(work.latitude) && Number.isFinite(work.longitude)).length, 483);
+  assert.equal(data.works.filter((work) => work.contractNumber || Number.isFinite(work.totalContracted)).length, 481);
+  const work3913 = data.works.find((work) => work.id === "3913");
+  assert.equal(work3913.supplier, "FIGUEROA ARQUITETOS ASSOCIADOS LTDA.");
+  assert.equal(work3913.supplierTaxId, "50.017.798/0001-52");
+  assert.equal(work3913.contractNumber, "017/2026");
+  assert.equal(work3913.totalContracted, 205000);
+  assert.equal(work3913.executedValue, 70000);
+  assert.equal(work3913.contractBalance, 135000);
   assert.match(data.source, /^https:\/\/engegov\.blumenau\.sc\.gov\.br\//);
   assert.ok(data.works.every((work) => work.id && work.title && work.status));
 });

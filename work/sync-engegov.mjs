@@ -34,6 +34,18 @@ function parseBrazilianDate(value) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
+function valueByComponentId(text, id) {
+  const value = text.match(new RegExp(`<label id="frmDadosContratoObra:${id}"[^>]*>([\\s\\S]*?)<\\/label>`))?.[1];
+  const decoded = value ? decodeHtml(value) : "";
+  return decoded && decoded !== "Não Cadastrado" ? decoded : null;
+}
+
+function parseBrazilianMoney(value) {
+  if (!value) return null;
+  const number = Number(value.replace(/[^\d,.-]/g, "").replaceAll(".", "").replace(",", "."));
+  return Number.isFinite(number) ? number : null;
+}
+
 async function createSession() {
   const response = await fetch(pageUrl);
   const html = await response.text();
@@ -122,6 +134,9 @@ async function fetchDetail(session, work) {
   dates.sort((a, b) => b.date - a.date);
   const progressLabel = text.match(/labelTemplate:"(\d+)%"/)?.[1];
   const measurements = text.match(/Nº de medições realizadas:\s*(\d+)/)?.[1];
+  const totalContracted = parseBrazilianMoney(valueByComponentId(text, "j_idt193"));
+  const executedValue = parseBrazilianMoney(text.match(/Executado \(Medido\)<\/span>\s*<span>R\$\s*([\d.,]+)/)?.[1]);
+  const contractBalance = parseBrazilianMoney(text.match(/Saldo[\s\S]{0,160}?do Contrato<\/span>\s*<span>R\$\s*([\d.,]+)/)?.[1]);
   const latest = dates[0] ?? null;
   const mapText = await fetchMap(session);
   const coordinates = mapText.match(/center:new google\.maps\.LatLng\((-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)\)/);
@@ -134,6 +149,19 @@ async function fetchDetail(session, work) {
     knownDates: dates.map((item) => item.date.toISOString().slice(0, 10)),
     latitude: coordinates ? Number(coordinates[1]) : null,
     longitude: coordinates ? Number(coordinates[2]) : null,
+    supplier: valueByComponentId(text, "j_idt170"),
+    supplierTaxId: valueByComponentId(text, "j_idt172"),
+    procurementNumber: valueByComponentId(text, "j_idt181"),
+    contractNumber: valueByComponentId(text, "j_idt186"),
+    contractDate: valueByComponentId(text, "j_idt189"),
+    serviceOrder: valueByComponentId(text, "j_idt191"),
+    totalContracted,
+    executedValue,
+    contractBalance,
+    workStartDate: valueByComponentId(text, "j_idt195"),
+    executionDeadline: valueByComponentId(text, "j_idt197"),
+    contractEndDate: valueByComponentId(text, "j_idt199"),
+    resourceType: valueByComponentId(text, "j_idt201"),
   };
 }
 
@@ -164,7 +192,7 @@ await Promise.all(Array.from({ length: workerCount }, async (_, workerIndex) => 
     try {
       results[index] = await fetchDetail(session, catalog[index]);
     } catch (error) {
-      results[index] = { ...catalog[index], progress: catalog[index].status === "Concluída" ? 100 : null, measurements: null, referenceDate: null, referenceDateLabel: null, knownDates: [], latitude: null, longitude: null, syncError: String(error) };
+      results[index] = { ...catalog[index], progress: catalog[index].status === "Concluída" ? 100 : null, measurements: null, referenceDate: null, referenceDateLabel: null, knownDates: [], latitude: null, longitude: null, supplier: null, supplierTaxId: null, procurementNumber: null, contractNumber: null, contractDate: null, serviceOrder: null, totalContracted: null, executedValue: null, contractBalance: null, workStartDate: null, executionDeadline: null, contractEndDate: null, resourceType: null, syncError: String(error) };
     }
     completed += 1;
     if (completed % 25 === 0 || completed === catalog.length) console.log(`Detalhes: ${completed}/${catalog.length}`);
@@ -186,5 +214,6 @@ console.log(JSON.stringify({
   withDate: results.filter((item) => item.referenceDate).length,
   withoutDate: results.filter((item) => !item.referenceDate).length,
   withCoordinates: results.filter((item) => item.latitude !== null && item.longitude !== null).length,
+  withContractData: results.filter((item) => item.contractNumber || item.totalContracted !== null).length,
   errors: results.filter((item) => item.syncError).length,
 }));
