@@ -1,52 +1,71 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import engegovData from "./data/engegov-obras.json";
 
 type Work = {
-  id: number;
+  key: string;
+  id: string;
   title: string;
   address: string;
   department: string;
   type: string;
   status: "Em andamento" | "Concluída" | "Paralisada";
-  progress: number;
-  updated: string;
-  year: number;
+  progress: number | null;
+  measurements: number | null;
+  referenceDate: string | null;
+  referenceDateLabel: string | null;
+  knownDates: string[];
 };
 
-const works: Work[] = [
-  { id: 3913, title: "Passarela para pedestres e ciclistas da Prainha", address: "Rua Paraguay · Centro", department: "SEPLAN", type: "Projeto", status: "Em andamento", progress: 42, updated: "12 jul 2026", year: 2026 },
-  { id: 3857, title: "Projetos de macrodrenagem — Lote 04", address: "Várias regiões", department: "SEMOB", type: "Projeto", status: "Em andamento", progress: 68, updated: "10 jul 2026", year: 2026 },
-  { id: 3856, title: "Projetos de macrodrenagem — Lote 03", address: "Várias regiões", department: "SEMOB", type: "Projeto", status: "Em andamento", progress: 31, updated: "9 jul 2026", year: 2026 },
-  { id: 3852, title: "Projetos de macrodrenagem — Lote 02", address: "Várias regiões", department: "SEMOB", type: "Projeto", status: "Em andamento", progress: 55, updated: "8 jul 2026", year: 2026 },
-  { id: 3849, title: "Requalificação viária da Rua Santa Terezinha", address: "Rua Santa Terezinha", department: "SEMOB", type: "Execução de obra", status: "Em andamento", progress: 76, updated: "7 jul 2026", year: 2026 },
-  { id: 3721, title: "Reforma da praça do bairro Velha", address: "Rua dos Caçadores · Velha", department: "SEMUDES", type: "Execução de obra", status: "Concluída", progress: 100, updated: "18 nov 2025", year: 2025 },
-  { id: 3618, title: "Contenção de encosta e drenagem urbana", address: "Rua Hermann Tribess · Fortaleza", department: "SEMOB", type: "Execução de obra", status: "Paralisada", progress: 27, updated: "28 jun 2024", year: 2024 },
-];
+const works = engegovData.works as Work[];
 
 const statuses = ["Todas", "Em andamento", "Concluída", "Paralisada"];
+const pageSize = 20;
+
+function governmentTerm(year: number) {
+  const start = year - ((year - 1) % 4);
+  return `${start}–${start + 3}`;
+}
 
 export default function Home() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("Todas");
-  const [year, setYear] = useState(2026);
+  const [startDate, setStartDate] = useState("2022-01-01");
+  const [endDate, setEndDate] = useState("2026-07-15");
+  const [includeUndated, setIncludeUndated] = useState(true);
+  const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Work | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const periodValid = startDate <= endDate;
 
   const filtered = useMemo(() => {
     const term = query.trim().toLocaleLowerCase("pt-BR");
     return works.filter((work) => {
       const matchesStatus = status === "Todas" || work.status === status;
       const matchesQuery = !term || `${work.id} ${work.title} ${work.address} ${work.department}`.toLocaleLowerCase("pt-BR").includes(term);
-      return matchesStatus && matchesQuery && work.year === year;
+      const matchesPeriod = work.knownDates.length
+        ? work.knownDates.some((date) => date >= startDate && date <= endDate)
+        : includeUndated;
+      return periodValid && matchesStatus && matchesQuery && matchesPeriod;
     });
-  }, [query, status, year]);
+  }, [query, status, startDate, endDate, includeUndated, periodValid]);
 
-  const termStart = year - ((year - 1) % 4);
-  const termEnd = termStart + 3;
+  const statusCounts = useMemo(() => works.reduce<Record<string, number>>((counts, work) => {
+    counts[work.status] = (counts[work.status] ?? 0) + 1;
+    return counts;
+  }, {}), []);
+  const periodTerms = [...new Set(Array.from(
+    { length: Math.max(0, Number(endDate.slice(0, 4)) - Number(startDate.slice(0, 4)) + 1) },
+    (_, index) => governmentTerm(Number(startDate.slice(0, 4)) + index),
+  ))];
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const visibleWorks = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   function explore(targetStatus = "Todas") {
     setStatus(targetStatus);
+    setPage(1);
     document.querySelector("#obras")?.scrollIntoView({ behavior: "smooth" });
   }
 
@@ -75,7 +94,7 @@ export default function Home() {
           <p>Consulte prazos, andamento e localização das obras públicas de Blumenau de um jeito simples e direto.</p>
           <div className="hero-search" role="search">
             <span aria-hidden="true">⌕</span>
-            <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === "Enter" && explore()} placeholder="Busque por rua, bairro, obra ou código" aria-label="Buscar obras" />
+            <input value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} onKeyDown={(e) => e.key === "Enter" && explore()} placeholder="Busque por rua, bairro, obra ou código" aria-label="Buscar obras" />
             <button onClick={() => explore()}>Buscar obra</button>
           </div>
           <p className="search-hint">Exemplos: “Rua Paraguay”, “drenagem” ou “3913”</p>
@@ -86,57 +105,60 @@ export default function Home() {
             <span className="map-road road-two" />
             <i className="pin pin-one">●</i><i className="pin pin-two">●</i><i className="pin pin-three">●</i>
           </div>
-          <div className="hero-card-content"><span className="live-dot" /> Dados públicos em um só lugar <strong>482 obras cadastradas</strong></div>
+          <div className="hero-card-content"><span className="live-dot" /> Catálogo oficial sincronizado <strong>{works.length} obras cadastradas</strong></div>
         </div>
       </section>
 
       <section className="summary" aria-label="Resumo por situação">
-        <button onClick={() => explore("Em andamento")}><span className="stat-icon blue">↗</span><span><b>106</b><small>Em andamento</small></span><strong>21,99%</strong></button>
-        <button onClick={() => explore("Concluída")}><span className="stat-icon green">✓</span><span><b>370</b><small>Concluídas</small></span><strong>76,76%</strong></button>
-        <button onClick={() => explore("Paralisada")}><span className="stat-icon orange">Ⅱ</span><span><b>6</b><small>Paralisadas</small></span><strong>1,24%</strong></button>
-        <button onClick={() => document.querySelector("#mapa")?.scrollIntoView({ behavior: "smooth" })}><span className="stat-icon purple">⌖</span><span><b>482</b><small>No mapa</small></span><strong>Ver mapa →</strong></button>
+        <button onClick={() => explore("Em andamento")}><span className="stat-icon blue">↗</span><span><b>{statusCounts["Em andamento"]}</b><small>Em andamento</small></span><strong>{((statusCounts["Em andamento"] / works.length) * 100).toFixed(2).replace(".", ",")}%</strong></button>
+        <button onClick={() => explore("Concluída")}><span className="stat-icon green">✓</span><span><b>{statusCounts["Concluída"]}</b><small>Concluídas</small></span><strong>{((statusCounts["Concluída"] / works.length) * 100).toFixed(2).replace(".", ",")}%</strong></button>
+        <button onClick={() => explore("Paralisada")}><span className="stat-icon orange">Ⅱ</span><span><b>{statusCounts.Paralisada}</b><small>Paralisadas</small></span><strong>{((statusCounts.Paralisada / works.length) * 100).toFixed(2).replace(".", ",")}%</strong></button>
+        <button onClick={() => explore()}><span className="stat-icon purple">≡</span><span><b>{works.length}</b><small>Catálogo completo</small></span><strong>Consultar →</strong></button>
       </section>
 
       <section className="works-section" id="obras">
         <div className="section-heading">
           <div><span className="eyebrow">Consulta pública</span><h2>Encontre uma obra</h2><p>Use os filtros ou pesquise para ver apenas o que interessa.</p></div>
-          <div className="updated"><span>↻</span><small>Dados demonstrativos</small><strong>Atualizados em 15 jul 2026</strong></div>
+          <div className="updated"><span>↻</span><small>Fonte: EngeGOV</small><strong>Sincronizado em 15 jul 2026</strong></div>
         </div>
 
-        <div className="period-filter" aria-label="Período obrigatório de consulta">
-          <div className="period-intro"><span>12</span><div><strong>Período obrigatório</strong><small>A consulta sempre considera uma janela de 12 meses.</small></div></div>
-          <label><span>Ano de referência *</span><select required value={year} onChange={(event) => setYear(Number(event.target.value))} aria-required="true"><option value={2026}>jan–dez 2026</option><option value={2025}>jan–dez 2025</option><option value={2024}>jan–dez 2024</option><option value={2023}>jan–dez 2023</option><option value={2022}>jan–dez 2022</option><option value={2021}>jan–dez 2021</option><option value={2020}>jan–dez 2020</option><option value={2019}>jan–dez 2019</option><option value={2018}>jan–dez 2018</option></select></label>
-          <div className="government-term"><span>Mandato municipal · 4 anos</span><strong>{termStart}–{termEnd}</strong><small>O ano selecionado pertence a este período de governo.</small></div>
+        <div className="period-filter" aria-label="Escolha o período da consulta">
+          <div className="period-intro"><span>↔</span><div><strong>Escolha o período</strong><small>Filtra por qualquer atividade registrada no EngeGOV.</small></div></div>
+          <div className="date-fields"><label><span>Data inicial *</span><input type="date" required value={startDate} max={endDate} onChange={(event) => { setStartDate(event.target.value); setPage(1); }} /></label><label><span>Data final *</span><input type="date" required value={endDate} min={startDate} max="2026-07-15" onChange={(event) => { setEndDate(event.target.value); setPage(1); }} /></label></div>
+          <div className="government-term"><span>Períodos de governo abrangidos</span><div className="term-chips">{periodTerms.map((term) => <strong key={term}>{term}</strong>)}</div><small>Cada mandato municipal é agrupado em quatro anos.</small></div>
+          <label className="undated-toggle"><input type="checkbox" checked={includeUndated} onChange={(event) => { setIncludeUndated(event.target.checked); setPage(1); }} /><span>Incluir as 18 obras sem data informada pelo EngeGOV</span></label>
         </div>
+        {!periodValid && <p className="period-error" role="alert">A data inicial deve ser anterior à data final.</p>}
 
         <div className="filters">
-          <label className="filter-search"><span>⌕</span><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar nesta lista" aria-label="Buscar nesta lista" /></label>
+          <label className="filter-search"><span>⌕</span><input value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} placeholder="Buscar nas 483 obras" aria-label="Buscar nas obras" /></label>
           <div className="status-tabs" aria-label="Filtrar por situação">
-            {statuses.map((item) => <button key={item} className={status === item ? "active" : ""} onClick={() => setStatus(item)}>{item}</button>)}
+            {statuses.map((item) => <button key={item} className={status === item ? "active" : ""} onClick={() => { setStatus(item); setPage(1); }}>{item}</button>)}
           </div>
         </div>
 
-        <div className="result-count"><strong>{filtered.length}</strong> resultados em {year} · mandato {termStart}–{termEnd}</div>
+        <div className="result-count"><strong>{filtered.length}</strong> de {works.length} obras encontradas · período de {startDate.split("-").reverse().join("/")} a {endDate.split("-").reverse().join("/")}</div>
         <div className="work-list">
-          {filtered.map((work) => (
-            <article className="work-card" key={work.id}>
+          {visibleWorks.map((work, index) => (
+            <article className="work-card" key={`${work.id}-${(currentPage - 1) * pageSize + index}`}>
               <div className="work-id"><span>Obra</span><strong>#{work.id}</strong></div>
               <div className="work-main">
                 <div className={`badge ${work.status.toLowerCase().replace(" ", "-").normalize("NFD").replace(/[\u0300-\u036f]/g, "")}`}>{work.status}</div>
                 <h3>{work.title}</h3>
                 <p>⌖ {work.address} <span>·</span> {work.department} <span>·</span> {work.type}</p>
-                <div className="progress-row"><div className="progress"><i style={{ width: `${work.progress}%` }} /></div><strong>{work.progress}%</strong></div>
+                {work.progress !== null ? <div className="progress-row"><div className="progress"><i style={{ width: `${work.progress}%` }} /></div><strong>{work.progress}%</strong></div> : <small className="missing-progress">Andamento percentual não informado</small>}
               </div>
-              <div className="work-action"><small>Atualizada em {work.updated}</small><button onClick={() => setSelected(work)}>Ver detalhes <span>→</span></button></div>
+              <div className="work-action"><small>{work.referenceDateLabel ? `Último registro em ${work.referenceDateLabel}` : "Data não informada"}</small><button onClick={() => setSelected(work)}>Ver detalhes <span>→</span></button></div>
             </article>
           ))}
-          {!filtered.length && <div className="empty"><strong>Nenhuma obra encontrada neste período</strong><p>Tente retirar outro filtro ou escolher um novo período de 12 meses.</p><button onClick={() => { setQuery(""); setStatus("Todas"); }}>Limpar busca e situação</button></div>}
+          {!filtered.length && <div className="empty"><strong>Nenhuma obra encontrada neste período</strong><p>Tente ampliar as datas, retirar outro filtro ou incluir as obras sem data informada.</p><button onClick={() => { setQuery(""); setStatus("Todas"); setIncludeUndated(true); setPage(1); }}>Limpar busca e situação</button></div>}
         </div>
+        {filtered.length > pageSize && <nav className="pagination" aria-label="Paginação das obras"><button disabled={currentPage === 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>← Anterior</button><span>Página <strong>{currentPage}</strong> de {totalPages}</span><button disabled={currentPage === totalPages} onClick={() => setPage((value) => Math.min(totalPages, value + 1))}>Próxima →</button></nav>}
       </section>
 
       <section className="map-section" id="mapa">
         <div className="map-copy"><span className="eyebrow">Visão por território</span><h2>Obras por toda Blumenau</h2><p>Veja onde os investimentos estão acontecendo e filtre por bairro ou situação.</p><button onClick={() => explore()}>Explorar lista completa →</button></div>
-        <div className="large-map" aria-label="Representação visual do mapa de Blumenau"><span className="river" /><span className="district d1">Velha</span><span className="district d2">Centro</span><span className="district d3">Itoupava</span><i className="map-pin p1">106</i><i className="map-pin p2">64</i><i className="map-pin p3">32</i></div>
+        <div className="large-map" aria-label="Representação visual do mapa de Blumenau"><span className="river" /><span className="district d1">Velha</span><span className="district d2">Centro</span><span className="district d3">Itoupava</span><i className="map-pin p1">107</i><i className="map-pin p2">71</i><i className="map-pin p3">35</i></div>
       </section>
 
       <section className="explain" id="entenda">
@@ -146,14 +168,14 @@ export default function Home() {
           <article><span className="stat-icon green">✓</span><h3>Concluída</h3><p>Execução finalizada, pagamento concluído e obra entregue à comunidade.</p></article>
           <article><span className="stat-icon orange">Ⅱ</span><h3>Paralisada</h3><p>Obra com ordem de paralisação por pendência financeira, administrativa ou judicial.</p></article>
         </div>
-        <div className="accountability-note"><span>4 anos</span><p><strong>Comparação por período de governo</strong>Cada mandato municipal é agrupado em quatro anos. Dentro dele, o cidadão consulta os dados ano a ano, sempre em intervalos obrigatórios de 12 meses.</p></div>
+        <div className="accountability-note"><span>4 anos</span><p><strong>Comparação por período de governo</strong>Cada mandato municipal é agrupado em quatro anos. O cidadão pode escolher qualquer data inicial e final, inclusive um intervalo que atravesse mais de uma gestão.</p></div>
       </section>
 
       <section className="help" id="ajuda"><div><span>?</span><p><strong>Não encontrou o que procura?</strong> Fale com a equipe responsável pela transparência de obras.</p></div><a href="tel:+554733816931">Ligar (47) 3381-6931</a></section>
 
       <footer><div className="brand inverse"><span className="brand-mark">B</span><span><strong>Blumenau</strong><small>Prefeitura Municipal</small></span></div><p>Praça Victor Konder, 2 · Centro · Blumenau — SC · CEP 89010-904</p><p>Protótipo acadêmico de interface · Dados ilustrativos baseados no portal EngeGOV</p></footer>
 
-      {selected && <div className="modal-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && setSelected(null)}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button className="modal-close" onClick={() => setSelected(null)} aria-label="Fechar detalhes">×</button><span className="eyebrow">Obra #{selected.id}</span><h2 id="modal-title">{selected.title}</h2><div className={`badge ${selected.status.toLowerCase().replace(" ", "-").normalize("NFD").replace(/[\u0300-\u036f]/g, "")}`}>{selected.status}</div><dl><div><dt>Localização</dt><dd>{selected.address}</dd></div><div><dt>Secretaria</dt><dd>{selected.department}</dd></div><div><dt>Tipo de intervenção</dt><dd>{selected.type}</dd></div><div><dt>Progresso informado</dt><dd>{selected.progress}%</dd></div></dl><p className="modal-note">Neste protótipo, os dados são demonstrativos. Em uma versão integrada, esta área exibiria contrato, valores, cronograma, medições, empresa responsável e documentos públicos.</p><button className="primary" onClick={() => setSelected(null)}>Entendi</button></section></div>}
+      {selected && <div className="modal-backdrop" role="presentation" onMouseDown={(e) => e.target === e.currentTarget && setSelected(null)}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button className="modal-close" onClick={() => setSelected(null)} aria-label="Fechar detalhes">×</button><span className="eyebrow">Obra #{selected.id}</span><h2 id="modal-title">{selected.title}</h2><div className={`badge ${selected.status.toLowerCase().replace(" ", "-").normalize("NFD").replace(/[\u0300-\u036f]/g, "")}`}>{selected.status}</div><dl><div><dt>Localização</dt><dd>{selected.address || "Não informada"}</dd></div><div><dt>Secretaria</dt><dd>{selected.department}</dd></div><div><dt>Tipo de intervenção</dt><dd>{selected.type}</dd></div><div><dt>Progresso informado</dt><dd>{selected.progress !== null ? `${selected.progress}%` : "Não informado"}</dd></div><div><dt>Último registro</dt><dd>{selected.referenceDateLabel ?? "Data não informada"}</dd></div><div><dt>Medições registradas</dt><dd>{selected.measurements ?? "Não informado"}</dd></div></dl><p className="modal-note">Dados sincronizados diretamente do catálogo público EngeGOV. As datas usadas no filtro vêm dos registros de contrato, execução e medições disponíveis no detalhe da obra.</p><a className="source-link" href="https://engegov.blumenau.sc.gov.br/portal-engegov/dashboard.xhtml?cidade=4898" target="_blank" rel="noreferrer">Consultar no EngeGOV ↗</a><button className="primary" onClick={() => setSelected(null)}>Fechar</button></section></div>}
     </main>
   );
 }
