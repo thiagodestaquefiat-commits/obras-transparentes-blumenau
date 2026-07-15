@@ -25,7 +25,11 @@ test("server-renders the complete EngeGOV catalog experience", async () => {
   assert.match(html, /Escolha o período/);
   assert.match(html, /Data inicial/);
   assert.match(html, /Data final/);
-  assert.match(html, /Catálogo completo/);
+  assert.match(html, /Data de referência/);
+  assert.match(html, /<b>106<\/b><small>Em andamento<\/small>/);
+  assert.match(html, /<b>371<\/b><small>Concluídas<\/small>/);
+  assert.match(html, /<b>6<\/b><small>Paralisadas<\/small>/);
+  assert.match(html, /Mapa das obras/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape/);
 });
 

@@ -22,15 +22,22 @@ const works = engegovData.works as Work[];
 
 const statuses = ["Todas", "Em andamento", "Concluída", "Paralisada"];
 const pageSize = 20;
+const currentReferenceDate = "2026-07-15";
+const officialCurrentSummary = { "Em andamento": 106, "Concluída": 371, Paralisada: 6 };
 
 function governmentTerm(year: number) {
   const start = year - ((year - 1) % 4);
   return `${start}–${start + 3}`;
 }
 
+function percentage(value: number, total: number) {
+  return total ? `${((value / total) * 100).toFixed(2).replace(".", ",")}%` : "0,00%";
+}
+
 export default function Home() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("Todas");
+  const [dashboardDate, setDashboardDate] = useState(currentReferenceDate);
   const [startDate, setStartDate] = useState("2022-01-01");
   const [endDate, setEndDate] = useState("2026-07-15");
   const [includeUndated, setIncludeUndated] = useState(true);
@@ -51,10 +58,19 @@ export default function Home() {
     });
   }, [query, status, startDate, endDate, includeUndated, periodValid]);
 
-  const statusCounts = useMemo(() => works.reduce<Record<string, number>>((counts, work) => {
-    counts[work.status] = (counts[work.status] ?? 0) + 1;
-    return counts;
-  }, {}), []);
+  const isCurrentDashboard = dashboardDate === currentReferenceDate;
+  const dashboardWorks = useMemo(() => isCurrentDashboard
+    ? works
+    : works.filter((work) => work.knownDates.some((date) => date <= dashboardDate)),
+  [dashboardDate, isCurrentDashboard]);
+  const dashboardCounts = useMemo(() => {
+    if (isCurrentDashboard) return officialCurrentSummary;
+    return dashboardWorks.reduce<Record<string, number>>((counts, work) => {
+      counts[work.status] = (counts[work.status] ?? 0) + 1;
+      return counts;
+    }, { "Em andamento": 0, "Concluída": 0, Paralisada: 0 });
+  }, [dashboardWorks, isCurrentDashboard]);
+  const dashboardTotal = dashboardCounts["Em andamento"] + dashboardCounts["Concluída"] + dashboardCounts.Paralisada;
   const periodTerms = [...new Set(Array.from(
     { length: Math.max(0, Number(endDate.slice(0, 4)) - Number(startDate.slice(0, 4)) + 1) },
     (_, index) => governmentTerm(Number(startDate.slice(0, 4)) + index),
@@ -109,11 +125,16 @@ export default function Home() {
         </div>
       </section>
 
+      <section className="dashboard-toolbar" aria-label="Data de referência do painel principal">
+        <div><span className="eyebrow">Dashboard principal</span><strong>Resumo das obras na data escolhida</strong><small>{isCurrentDashboard ? "Números oficiais atuais do EngeGOV." : "Classificação atual das obras com algum registro até esta data; obras sem data não entram no histórico."}</small></div>
+        <label><span>Data de referência</span><input type="date" value={dashboardDate} min="2022-01-01" max={currentReferenceDate} onChange={(event) => setDashboardDate(event.target.value)} /></label>
+      </section>
+
       <section className="summary" aria-label="Resumo por situação">
-        <button onClick={() => explore("Em andamento")}><span className="stat-icon blue">↗</span><span><b>{statusCounts["Em andamento"]}</b><small>Em andamento</small></span><strong>{((statusCounts["Em andamento"] / works.length) * 100).toFixed(2).replace(".", ",")}%</strong></button>
-        <button onClick={() => explore("Concluída")}><span className="stat-icon green">✓</span><span><b>{statusCounts["Concluída"]}</b><small>Concluídas</small></span><strong>{((statusCounts["Concluída"] / works.length) * 100).toFixed(2).replace(".", ",")}%</strong></button>
-        <button onClick={() => explore("Paralisada")}><span className="stat-icon orange">Ⅱ</span><span><b>{statusCounts.Paralisada}</b><small>Paralisadas</small></span><strong>{((statusCounts.Paralisada / works.length) * 100).toFixed(2).replace(".", ",")}%</strong></button>
-        <button onClick={() => explore()}><span className="stat-icon purple">≡</span><span><b>{works.length}</b><small>Catálogo completo</small></span><strong>Consultar →</strong></button>
+        <button onClick={() => explore("Em andamento")}><span className="stat-icon blue">↗</span><span><b>{dashboardCounts["Em andamento"]}</b><small>Em andamento</small></span><strong>{percentage(dashboardCounts["Em andamento"], dashboardTotal)}</strong></button>
+        <button onClick={() => explore("Concluída")}><span className="stat-icon green">✓</span><span><b>{dashboardCounts["Concluída"]}</b><small>Concluídas</small></span><strong>{percentage(dashboardCounts["Concluída"], dashboardTotal)}</strong></button>
+        <button onClick={() => explore("Paralisada")}><span className="stat-icon orange">Ⅱ</span><span><b>{dashboardCounts.Paralisada}</b><small>Paralisadas</small></span><strong>{percentage(dashboardCounts.Paralisada, dashboardTotal)}</strong></button>
+        <button onClick={() => explore()}><span className="stat-icon purple">≡</span><span><b>{dashboardTotal}</b><small>{isCurrentDashboard ? "Mapa das obras" : "Obras até a data"}</small></span><strong>Consultar →</strong></button>
       </section>
 
       <section className="works-section" id="obras">
