@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import engegovData from "./data/engegov-obras.json";
 import { haversineDistanceKm } from "./lib/haversine.mjs";
+import { buildExcelXml, buildPrintableReport } from "./lib/exports.mjs";
 
 type Work = {
   key: string;
@@ -60,7 +61,9 @@ function formatCurrency(value: number | null) {
 export default function Home() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("Todas");
-  const [dashboardDate, setDashboardDate] = useState(currentReferenceDate);
+  const [dashboardStartDate, setDashboardStartDate] = useState("2022-01-01");
+  const [dashboardEndDate, setDashboardEndDate] = useState(currentReferenceDate);
+  const [dashboardIncludeUndated, setDashboardIncludeUndated] = useState(true);
   const [startDate, setStartDate] = useState("2022-01-01");
   const [endDate, setEndDate] = useState("2026-07-15");
   const [includeUndated, setIncludeUndated] = useState(true);
@@ -72,7 +75,9 @@ export default function Home() {
   const [radiusKm, setRadiusKm] = useState(5);
   const [locating, setLocating] = useState(false);
   const [locationMessage, setLocationMessage] = useState("Sua localização fica somente no navegador e não é armazenada.");
+  const [exportMessage, setExportMessage] = useState("");
   const periodValid = startDate <= endDate;
+  const dashboardPeriodValid = dashboardStartDate <= dashboardEndDate;
 
   const filtered = useMemo(() => {
     const term = query.trim().toLocaleLowerCase("pt-BR");
@@ -92,18 +97,19 @@ export default function Home() {
       .map(({ work }) => work);
   }, [query, status, startDate, endDate, includeUndated, periodValid, nearbyEnabled, userLocation, radiusKm]);
 
-  const isCurrentDashboard = dashboardDate === currentReferenceDate;
-  const dashboardWorks = useMemo(() => isCurrentDashboard
-    ? works
-    : works.filter((work) => work.knownDates.some((date) => date <= dashboardDate)),
-  [dashboardDate, isCurrentDashboard]);
+  const isOfficialDashboard = dashboardStartDate === "2022-01-01" && dashboardEndDate === currentReferenceDate && dashboardIncludeUndated;
+  const dashboardWorks = useMemo(() => works.filter((work) => work.knownDates.length
+    ? work.knownDates.some((date) => date >= dashboardStartDate && date <= dashboardEndDate)
+    : dashboardIncludeUndated),
+  [dashboardStartDate, dashboardEndDate, dashboardIncludeUndated]);
   const dashboardCounts = useMemo(() => {
-    if (isCurrentDashboard) return officialCurrentSummary;
+    if (isOfficialDashboard) return officialCurrentSummary;
+    if (!dashboardPeriodValid) return { "Em andamento": 0, "Concluída": 0, Paralisada: 0 };
     return dashboardWorks.reduce<Record<string, number>>((counts, work) => {
       counts[work.status] = (counts[work.status] ?? 0) + 1;
       return counts;
     }, { "Em andamento": 0, "Concluída": 0, Paralisada: 0 });
-  }, [dashboardWorks, isCurrentDashboard]);
+  }, [dashboardWorks, isOfficialDashboard, dashboardPeriodValid]);
   const dashboardTotal = dashboardCounts["Em andamento"] + dashboardCounts["Concluída"] + dashboardCounts.Paralisada;
   const periodTerms = [...new Set(Array.from(
     { length: Math.max(0, Number(endDate.slice(0, 4)) - Number(startDate.slice(0, 4)) + 1) },
@@ -149,6 +155,34 @@ export default function Home() {
     return haversineDistanceKm(userLocation.latitude, userLocation.longitude, work.latitude, work.longitude);
   }
 
+  function exportMetadata() {
+    const proximity = nearbyEnabled && userLocation ? `; raio de ${radiusKm} km` : "";
+    return `${filtered.length} obras; período de ${startDate.split("-").reverse().join("/")} a ${endDate.split("-").reverse().join("/")}; situação: ${status}${query ? `; busca: ${query}` : ""}${proximity}. Gerado em 15/07/2026.`;
+  }
+
+  function exportExcel() {
+    const blob = new Blob(["\ufeff", buildExcelXml(filtered, exportMetadata())], { type: "application/vnd.ms-excel;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `obras-blumenau-${startDate}-a-${endDate}.xls`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setExportMessage(`${filtered.length} obras exportadas para Excel.`);
+  }
+
+  function exportPdf() {
+    const report = window.open("", "_blank");
+    if (!report) {
+      setExportMessage("O navegador bloqueou a janela do PDF. Autorize pop-ups e tente novamente.");
+      return;
+    }
+    report.opener = null;
+    report.document.write(buildPrintableReport(filtered, exportMetadata()));
+    report.document.close();
+    setExportMessage("Relatório preparado. Na janela de impressão, escolha ‘Salvar como PDF’. ");
+  }
+
   return (
     <main>
       <div className="prototype">Protótipo acadêmico · proposta de redesign, sem vínculo com o portal oficial</div>
@@ -189,16 +223,18 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="dashboard-toolbar" aria-label="Data de referência do painel principal">
-        <div><span className="eyebrow">Dashboard principal</span><strong>Resumo das obras na data escolhida</strong><small>{isCurrentDashboard ? "Números oficiais atuais do EngeGOV." : "Classificação atual das obras com algum registro até esta data; obras sem data não entram no histórico."}</small></div>
-        <label><span>Data de referência</span><input type="date" value={dashboardDate} min="2022-01-01" max={currentReferenceDate} onChange={(event) => setDashboardDate(event.target.value)} /></label>
+      <section className="dashboard-toolbar" aria-label="Período do painel principal">
+        <div className="dashboard-intro"><span className="eyebrow">Dashboard principal</span><strong>Resumo das obras no período escolhido</strong><small>{isOfficialDashboard ? "Números oficiais atuais do EngeGOV." : "Classificação atual das obras que possuem algum registro dentro do período informado."}</small></div>
+        <div className="dashboard-dates"><label><span>Data inicial *</span><input type="date" required value={dashboardStartDate} max={dashboardEndDate} onChange={(event) => setDashboardStartDate(event.target.value)} /></label><label><span>Data final *</span><input type="date" required value={dashboardEndDate} min={dashboardStartDate} max={currentReferenceDate} onChange={(event) => setDashboardEndDate(event.target.value)} /></label></div>
+        <label className="dashboard-undated"><input type="checkbox" checked={dashboardIncludeUndated} onChange={(event) => setDashboardIncludeUndated(event.target.checked)} /><span>Incluir obras sem data</span></label>
+        {!dashboardPeriodValid && <p className="dashboard-error" role="alert">A data inicial deve ser anterior à data final.</p>}
       </section>
 
       <section className="summary" aria-label="Resumo por situação">
         <button onClick={() => explore("Em andamento")}><span className="stat-icon blue">↗</span><span><b>{dashboardCounts["Em andamento"]}</b><small>Em andamento</small></span><strong>{percentage(dashboardCounts["Em andamento"], dashboardTotal)}</strong></button>
         <button onClick={() => explore("Concluída")}><span className="stat-icon green">✓</span><span><b>{dashboardCounts["Concluída"]}</b><small>Concluídas</small></span><strong>{percentage(dashboardCounts["Concluída"], dashboardTotal)}</strong></button>
         <button onClick={() => explore("Paralisada")}><span className="stat-icon orange">Ⅱ</span><span><b>{dashboardCounts.Paralisada}</b><small>Paralisadas</small></span><strong>{percentage(dashboardCounts.Paralisada, dashboardTotal)}</strong></button>
-        <button onClick={() => explore()}><span className="stat-icon purple">≡</span><span><b>{dashboardTotal}</b><small>{isCurrentDashboard ? "Mapa das obras" : "Obras até a data"}</small></span><strong>Consultar →</strong></button>
+        <button onClick={() => explore()}><span className="stat-icon purple">≡</span><span><b>{dashboardTotal}</b><small>Obras no período</small></span><strong>Consultar →</strong></button>
       </section>
 
       <section className="works-section" id="obras">
@@ -229,6 +265,8 @@ export default function Home() {
             {statuses.map((item) => <button key={item} className={status === item ? "active" : ""} onClick={() => { setStatus(item); setPage(1); }}>{item}</button>)}
           </div>
         </div>
+
+        <div className="export-bar"><div><strong>Baixar resultados</strong><small>O arquivo respeita todos os filtros e o período selecionado.</small></div><button onClick={exportPdf} disabled={!filtered.length}>PDF</button><button onClick={exportExcel} disabled={!filtered.length}>Excel (.xls)</button><span aria-live="polite">{exportMessage}</span></div>
 
         <div className="result-count"><strong>{filtered.length}</strong> de {works.length} obras encontradas · período de {startDate.split("-").reverse().join("/")} a {endDate.split("-").reverse().join("/")}{nearbyEnabled && userLocation ? ` · até ${radiusKm} km de você` : ""}</div>
         <div className="work-list">

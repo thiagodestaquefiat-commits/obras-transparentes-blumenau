@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { haversineDistanceKm } from "../app/lib/haversine.mjs";
+import { buildExcelXml, buildPrintableReport } from "../app/lib/exports.mjs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
@@ -26,11 +27,13 @@ test("server-renders the complete EngeGOV catalog experience", async () => {
   assert.match(html, /Escolha o período/);
   assert.match(html, /Data inicial/);
   assert.match(html, /Data final/);
-  assert.match(html, /Data de referência/);
+  assert.match(html, /Resumo das obras no período escolhido/);
   assert.match(html, /<b>106<\/b><small>Em andamento<\/small>/);
   assert.match(html, /<b>371<\/b><small>Concluídas<\/small>/);
   assert.match(html, /<b>6<\/b><small>Paralisadas<\/small>/);
-  assert.match(html, /Mapa das obras/);
+  assert.match(html, /Obras no período/);
+  assert.match(html, /Baixar resultados/);
+  assert.match(html, /Excel \(\.xls\)/);
   assert.match(html, /Obras próximas de você/);
   assert.match(html, /fórmula de Haversine/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape/);
@@ -39,6 +42,16 @@ test("server-renders the complete EngeGOV catalog experience", async () => {
 test("calculates geographic distance with the Haversine formula", () => {
   assert.equal(haversineDistanceKm(-26.92, -49.06, -26.92, -49.06), 0);
   assert.ok(Math.abs(haversineDistanceKm(0, 0, 0, 1) - 111.195) < 0.01);
+});
+
+test("builds filtered Excel and printable PDF reports", () => {
+  const sample = [{ id: "3913", status: "Em andamento", title: "Passarela", address: "Rua Paraguay", department: "SEPLAN", type: "Projeto", progress: 34, supplier: "Figueroa", supplierTaxId: "50.017.798/0001-52", contractNumber: "017/2026", totalContracted: 205000, executedValue: 70000, contractBalance: 135000, workStartDate: "30/03/2026", executionDeadline: "28/06/2026", contractEndDate: "22/12/2026", resourceType: "Recurso ordinário", latitude: -26.919, longitude: -49.06 }];
+  const xls = buildExcelXml(sample, "1 obra; período de teste");
+  const pdf = buildPrintableReport(sample, "1 obra; período de teste");
+  assert.match(xls, /Excel\.Sheet/);
+  assert.match(xls, /205000/);
+  assert.match(pdf, /window\.print/);
+  assert.match(pdf, /Passarela/);
 });
 
 test("keeps the imported EngeGOV data complete and source-backed", async () => {
