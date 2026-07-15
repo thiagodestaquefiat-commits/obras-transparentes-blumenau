@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import engegovData from "./data/engegov-obras.json";
+import { haversineDistanceKm } from "./lib/haversine.mjs";
 
 type Work = {
   key: string;
@@ -16,9 +17,14 @@ type Work = {
   referenceDate: string | null;
   referenceDateLabel: string | null;
   knownDates: string[];
+  latitude: number;
+  longitude: number;
 };
 
+type UserLocation = { latitude: number; longitude: number };
+
 const works = engegovData.works as Work[];
+const undatedCount = works.filter((work) => !work.knownDates.length).length;
 
 const statuses = ["Todas", "Em andamento", "Concluída", "Paralisada"];
 const pageSize = 20;
@@ -44,11 +50,16 @@ export default function Home() {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Work | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [userLocation, setUserLocation] = useState<UserLocation | null>(null);
+  const [nearbyEnabled, setNearbyEnabled] = useState(false);
+  const [radiusKm, setRadiusKm] = useState(5);
+  const [locating, setLocating] = useState(false);
+  const [locationMessage, setLocationMessage] = useState("Sua localização fica somente no navegador e não é armazenada.");
   const periodValid = startDate <= endDate;
 
   const filtered = useMemo(() => {
     const term = query.trim().toLocaleLowerCase("pt-BR");
-    return works.filter((work) => {
+    const matches = works.filter((work) => {
       const matchesStatus = status === "Todas" || work.status === status;
       const matchesQuery = !term || `${work.id} ${work.title} ${work.address} ${work.department}`.toLocaleLowerCase("pt-BR").includes(term);
       const matchesPeriod = work.knownDates.length
@@ -56,7 +67,13 @@ export default function Home() {
         : includeUndated;
       return periodValid && matchesStatus && matchesQuery && matchesPeriod;
     });
-  }, [query, status, startDate, endDate, includeUndated, periodValid]);
+    if (!nearbyEnabled || !userLocation) return matches;
+    return matches
+      .map((work) => ({ work, distance: haversineDistanceKm(userLocation.latitude, userLocation.longitude, work.latitude, work.longitude) }))
+      .filter(({ distance }) => distance <= radiusKm)
+      .sort((first, second) => first.distance - second.distance)
+      .map(({ work }) => work);
+  }, [query, status, startDate, endDate, includeUndated, periodValid, nearbyEnabled, userLocation, radiusKm]);
 
   const isCurrentDashboard = dashboardDate === currentReferenceDate;
   const dashboardWorks = useMemo(() => isCurrentDashboard
@@ -83,6 +100,36 @@ export default function Home() {
     setStatus(targetStatus);
     setPage(1);
     document.querySelector("#obras")?.scrollIntoView({ behavior: "smooth" });
+  }
+
+  function useMyLocation() {
+    if (!navigator.geolocation) {
+      setLocationMessage("Este navegador não oferece acesso à localização.");
+      return;
+    }
+    setLocating(true);
+    setLocationMessage("Obtendo sua localização…");
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setUserLocation({ latitude: position.coords.latitude, longitude: position.coords.longitude });
+        setNearbyEnabled(true);
+        setPage(1);
+        setLocating(false);
+        setLocationMessage(`Localização encontrada com precisão aproximada de ${Math.round(position.coords.accuracy)} metros.`);
+      },
+      (error) => {
+        setLocating(false);
+        setLocationMessage(error.code === error.PERMISSION_DENIED
+          ? "Permissão de localização negada. Autorize o acesso no navegador e tente novamente."
+          : "Não foi possível obter sua localização. Verifique o GPS ou a conexão e tente novamente.");
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+    );
+  }
+
+  function distanceFromUser(work: Work) {
+    if (!nearbyEnabled || !userLocation) return null;
+    return haversineDistanceKm(userLocation.latitude, userLocation.longitude, work.latitude, work.longitude);
   }
 
   return (
@@ -147,9 +194,17 @@ export default function Home() {
           <div className="period-intro"><span>↔</span><div><strong>Escolha o período</strong><small>Filtra por qualquer atividade registrada no EngeGOV.</small></div></div>
           <div className="date-fields"><label><span>Data inicial *</span><input type="date" required value={startDate} max={endDate} onChange={(event) => { setStartDate(event.target.value); setPage(1); }} /></label><label><span>Data final *</span><input type="date" required value={endDate} min={startDate} max="2026-07-15" onChange={(event) => { setEndDate(event.target.value); setPage(1); }} /></label></div>
           <div className="government-term"><span>Períodos de governo abrangidos</span><div className="term-chips">{periodTerms.map((term) => <strong key={term}>{term}</strong>)}</div><small>Cada mandato municipal é agrupado em quatro anos.</small></div>
-          <label className="undated-toggle"><input type="checkbox" checked={includeUndated} onChange={(event) => { setIncludeUndated(event.target.checked); setPage(1); }} /><span>Incluir as 18 obras sem data informada pelo EngeGOV</span></label>
+          <label className="undated-toggle"><input type="checkbox" checked={includeUndated} onChange={(event) => { setIncludeUndated(event.target.checked); setPage(1); }} /><span>Incluir as {undatedCount} obras sem data informada pelo EngeGOV</span></label>
         </div>
         {!periodValid && <p className="period-error" role="alert">A data inicial deve ser anterior à data final.</p>}
+
+        <div className={`nearby-filter ${nearbyEnabled ? "active" : ""}`} aria-label="Encontrar obras próximas">
+          <div className="nearby-intro"><span aria-hidden="true">⌖</span><div><strong>Obras próximas de você</strong><small>Calculamos a distância em linha reta pela fórmula de Haversine usando as coordenadas do EngeGOV.</small></div></div>
+          <button className="location-button" onClick={useMyLocation} disabled={locating}>{locating ? "Localizando…" : userLocation ? "Atualizar localização" : "Usar minha localização"}</button>
+          <label><span>Raio de busca</span><select value={radiusKm} disabled={!userLocation} onChange={(event) => { setRadiusKm(Number(event.target.value)); setNearbyEnabled(true); setPage(1); }}><option value={1}>Até 1 km</option><option value={3}>Até 3 km</option><option value={5}>Até 5 km</option><option value={10}>Até 10 km</option><option value={20}>Até 20 km</option></select></label>
+          {userLocation && <button className="nearby-toggle" onClick={() => { setNearbyEnabled((value) => !value); setPage(1); }}>{nearbyEnabled ? "Mostrar todas" : "Ativar proximidade"}</button>}
+          <p className="location-message" aria-live="polite">{locationMessage}</p>
+        </div>
 
         <div className="filters">
           <label className="filter-search"><span>⌕</span><input value={query} onChange={(e) => { setQuery(e.target.value); setPage(1); }} placeholder="Buscar nas 483 obras" aria-label="Buscar nas obras" /></label>
@@ -158,7 +213,7 @@ export default function Home() {
           </div>
         </div>
 
-        <div className="result-count"><strong>{filtered.length}</strong> de {works.length} obras encontradas · período de {startDate.split("-").reverse().join("/")} a {endDate.split("-").reverse().join("/")}</div>
+        <div className="result-count"><strong>{filtered.length}</strong> de {works.length} obras encontradas · período de {startDate.split("-").reverse().join("/")} a {endDate.split("-").reverse().join("/")}{nearbyEnabled && userLocation ? ` · até ${radiusKm} km de você` : ""}</div>
         <div className="work-list">
           {visibleWorks.map((work, index) => (
             <article className="work-card" key={`${work.id}-${(currentPage - 1) * pageSize + index}`}>
@@ -169,7 +224,7 @@ export default function Home() {
                 <p>⌖ {work.address} <span>·</span> {work.department} <span>·</span> {work.type}</p>
                 {work.progress !== null ? <div className="progress-row"><div className="progress"><i style={{ width: `${work.progress}%` }} /></div><strong>{work.progress}%</strong></div> : <small className="missing-progress">Andamento percentual não informado</small>}
               </div>
-              <div className="work-action"><small>{work.referenceDateLabel ? `Último registro em ${work.referenceDateLabel}` : "Data não informada"}</small><button onClick={() => setSelected(work)}>Ver detalhes <span>→</span></button></div>
+              <div className="work-action">{distanceFromUser(work) !== null && <strong className="distance-label">⌖ {distanceFromUser(work)!.toFixed(1).replace(".", ",")} km de você</strong>}<small>{work.referenceDateLabel ? `Último registro em ${work.referenceDateLabel}` : "Data não informada"}</small><button onClick={() => setSelected(work)}>Ver detalhes <span>→</span></button></div>
             </article>
           ))}
           {!filtered.length && <div className="empty"><strong>Nenhuma obra encontrada neste período</strong><p>Tente ampliar as datas, retirar outro filtro ou incluir as obras sem data informada.</p><button onClick={() => { setQuery(""); setStatus("Todas"); setIncludeUndated(true); setPage(1); }}>Limpar busca e situação</button></div>}

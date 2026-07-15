@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { haversineDistanceKm } from "../app/lib/haversine.mjs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
@@ -30,7 +31,14 @@ test("server-renders the complete EngeGOV catalog experience", async () => {
   assert.match(html, /<b>371<\/b><small>Concluídas<\/small>/);
   assert.match(html, /<b>6<\/b><small>Paralisadas<\/small>/);
   assert.match(html, /Mapa das obras/);
+  assert.match(html, /Obras próximas de você/);
+  assert.match(html, /fórmula de Haversine/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape/);
+});
+
+test("calculates geographic distance with the Haversine formula", () => {
+  assert.equal(haversineDistanceKm(-26.92, -49.06, -26.92, -49.06), 0);
+  assert.ok(Math.abs(haversineDistanceKm(0, 0, 0, 1) - 111.195) < 0.01);
 });
 
 test("keeps the imported EngeGOV data complete and source-backed", async () => {
@@ -38,8 +46,9 @@ test("keeps the imported EngeGOV data complete and source-backed", async () => {
   const data = JSON.parse(raw);
   assert.equal(data.total, 483);
   assert.equal(data.works.length, 483);
-  assert.equal(data.works.filter((work) => work.referenceDate).length, 465);
-  assert.equal(data.works.filter((work) => !work.referenceDate).length, 18);
+  assert.equal(data.works.filter((work) => work.referenceDate).length, 481);
+  assert.equal(data.works.filter((work) => !work.referenceDate).length, 2);
+  assert.equal(data.works.filter((work) => Number.isFinite(work.latitude) && Number.isFinite(work.longitude)).length, 483);
   assert.match(data.source, /^https:\/\/engegov\.blumenau\.sc\.gov\.br\//);
   assert.ok(data.works.every((work) => work.id && work.title && work.status));
 });
