@@ -54,6 +54,7 @@ export default function WorksMap({ works, onSelect, compact = false }: Props) {
   const [mapStatus, setMapStatus] = useState<(typeof mapStatuses)[number]>("Todas");
   const [department, setDepartment] = useState("Todas");
   const [category, setCategory] = useState("Todas");
+  const [maximized, setMaximized] = useState(false);
 
   const departments = useMemo(() => ["Todas", ...Array.from(new Set(works.map((work) => work.department).filter(Boolean))).sort()], [works]);
   const categories = useMemo(() => ["Todas", ...Array.from(new Set(works.map(establishmentCategory))).sort()], [works]);
@@ -118,10 +119,26 @@ export default function WorksMap({ works, onSelect, compact = false }: Props) {
     mapRef.current = null;
   }, []);
 
+  useEffect(() => {
+    if (compact) return;
+    const previousOverflow = document.body.style.overflow;
+    if (maximized) document.body.style.overflow = "hidden";
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMaximized(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    const resizeTimer = window.setTimeout(() => mapRef.current?.invalidateSize(), 120);
+    return () => {
+      window.clearTimeout(resizeTimer);
+      window.removeEventListener("keydown", closeOnEscape);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [maximized, compact]);
+
   const mapCanvas = <div ref={containerRef} className={compact ? "works-map-canvas compact" : "works-map-canvas"} aria-label={`Mapa interativo com ${visibleMapWorks.length} obras`} />;
   if (compact) return mapCanvas;
 
-  return <div className="works-map-shell">
+  return <div className={`works-map-shell ${maximized ? "maximized" : ""}`}>
     <div className="map-filter-panel" aria-label="Filtros do mapa">
       <div className="map-status-buttons" role="group" aria-label="Separar obras por status">
         {mapStatuses.map((item) => {
@@ -136,6 +153,7 @@ export default function WorksMap({ works, onSelect, compact = false }: Props) {
       <div className="map-select-filters">
         <label><span>Secretaria</span><select value={department} onChange={(event) => setDepartment(event.target.value)}>{departments.map((item) => <option key={item}>{item}</option>)}</select></label>
         <label><span>Tipo de estabelecimento</span><select value={category} onChange={(event) => setCategory(event.target.value)}>{categories.map((item) => <option key={item}>{item}</option>)}</select><small>Categoria estimada pelo nome da obra.</small></label>
+        <button className="map-fullscreen-button" aria-pressed={maximized} aria-label={maximized ? "Sair da tela cheia do mapa" : "Abrir mapa em tela cheia"} onClick={() => setMaximized((value) => !value)}><span aria-hidden="true">{maximized ? "×" : "⛶"}</span>{maximized ? "Sair da tela cheia" : "Tela cheia"}</button>
         <button className="map-clear-filters" onClick={() => { setMapStatus("Todas"); setDepartment("Todas"); setCategory("Todas"); }}>Limpar filtros</button>
         <strong className="map-visible-count" aria-live="polite">{visibleMapWorks.length} no mapa</strong>
       </div>
