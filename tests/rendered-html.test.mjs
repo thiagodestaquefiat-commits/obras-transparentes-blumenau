@@ -36,6 +36,8 @@ test("server-renders the complete EngeGOV catalog experience", async () => {
   assert.match(html, /Excel \(\.xls\)/);
   assert.match(html, /Obras próximas de você/);
   assert.match(html, /fórmula de Haversine/);
+  assert.match(html, /Localização real das obras/);
+  assert.match(html, /Mapa interativo com 483 obras/);
   assert.doesNotMatch(html, /codex-preview|Your site is taking shape/);
 });
 
