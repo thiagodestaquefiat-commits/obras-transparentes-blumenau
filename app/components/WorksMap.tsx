@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 type MapWork = {
   id: string;
   title: string;
   address: string;
+  department: string;
+  type: string;
   status: "Em andamento" | "Concluída" | "Paralisada";
   latitude: number;
   longitude: number;
@@ -17,7 +19,29 @@ type Props = {
   compact?: boolean;
 };
 
-const statusColors = { "Em andamento": "#0878ca", "Concluída": "#16835f", "Paralisada": "#c66018" };
+const mapStatuses = ["Todas", "Em andamento", "Concluída", "Paralisada"] as const;
+const statusMarker = {
+  "Em andamento": { symbol: "↗", className: "andamento", label: "Em andamento" },
+  "Concluída": { symbol: "✓", className: "concluida", label: "Concluída" },
+  "Paralisada": { symbol: "×", className: "paralisada", label: "Paralisada" },
+};
+
+function normalized(value: string) {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+}
+
+function establishmentCategory(work: MapWork) {
+  const text = normalized(`${work.title} ${work.address}`);
+  if (/mercado|feira|comerc|abastecimento/.test(text)) return "Mercados e comércio";
+  if (/escola|educa|creche|cei\b|ebm\b|quadra escolar|centro infantil/.test(text)) return "Escolas e educação";
+  if (/saude|hospital|ambulator|ubs\b|esf\b|policlin|farmacia/.test(text)) return "Saúde";
+  if (/parque|praca|esport|ginasio|campo|lazer|pista|ciclov/.test(text)) return "Lazer e esporte";
+  if (/rua|ponte|passarela|viaduto|paviment|drenagem|calcada|sinaliza|terminal|corredor|ribeirao/.test(text)) return "Mobilidade e infraestrutura";
+  if (/centro comunit|assistencia|cras\b|abrigo|habitacao/.test(text)) return "Atendimento social";
+  if (/museu|teatro|cultura|turismo|biblioteca/.test(text)) return "Cultura e turismo";
+  if (/sede|predio|administr|secretaria|arquivo publico/.test(text)) return "Prédios públicos";
+  return "Outros estabelecimentos";
+}
 
 function escapeMapText(value: string) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -27,6 +51,25 @@ export default function WorksMap({ works, onSelect, compact = false }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<import("leaflet").Map | null>(null);
   const layerRef = useRef<import("leaflet").LayerGroup | null>(null);
+  const [mapStatus, setMapStatus] = useState<(typeof mapStatuses)[number]>("Todas");
+  const [department, setDepartment] = useState("Todas");
+  const [category, setCategory] = useState("Todas");
+
+  const departments = useMemo(() => ["Todas", ...Array.from(new Set(works.map((work) => work.department).filter(Boolean))).sort()], [works]);
+  const categories = useMemo(() => ["Todas", ...Array.from(new Set(works.map(establishmentCategory))).sort()], [works]);
+  const statusCounts = useMemo(() => works.reduce<Record<string, number>>((counts, work) => {
+    counts[work.status] = (counts[work.status] ?? 0) + 1;
+    return counts;
+  }, {}), [works]);
+  const visibleMapWorks = useMemo(() => works.filter((work) =>
+    (mapStatus === "Todas" || work.status === mapStatus)
+    && (department === "Todas" || work.department === department)
+    && (category === "Todas" || establishmentCategory(work) === category)), [works, mapStatus, department, category]);
+
+  useEffect(() => {
+    if (!departments.includes(department)) setDepartment("Todas");
+    if (!categories.includes(category)) setCategory("Todas");
+  }, [departments, categories, department, category]);
 
   useEffect(() => {
     let cancelled = false;
@@ -43,11 +86,20 @@ export default function WorksMap({ works, onSelect, compact = false }: Props) {
       const group = L.layerGroup().addTo(mapRef.current);
       layerRef.current = group;
       const bounds: Array<[number, number]> = [];
-      for (const work of works) {
+      for (const work of visibleMapWorks) {
         if (!Number.isFinite(work.latitude) || !Number.isFinite(work.longitude)) continue;
         bounds.push([work.latitude, work.longitude]);
-        L.circleMarker([work.latitude, work.longitude], { radius: compact ? 8 : 6, color: "#ffffff", weight: 2, fillColor: statusColors[work.status], fillOpacity: 0.9 })
-          .bindTooltip(`<strong>Obra #${escapeMapText(work.id)}</strong><br>${escapeMapText(work.title)}<br><small>${escapeMapText(work.address || "Endereço não informado")}</small>`, { direction: "top" })
+        const marker = statusMarker[work.status];
+        L.marker([work.latitude, work.longitude], {
+          icon: L.divIcon({
+            className: `status-map-marker status-map-marker--${marker.className}`,
+            html: `<span aria-hidden="true">${marker.symbol}</span>`,
+            iconSize: compact ? [34, 34] : [30, 30],
+            iconAnchor: compact ? [17, 17] : [15, 15],
+          }),
+          title: `${marker.label}: obra ${work.id}`,
+        })
+          .bindTooltip(`<strong>${marker.symbol} Obra #${escapeMapText(work.id)} · ${escapeMapText(marker.label)}</strong><br>${escapeMapText(work.title)}<br><small>${escapeMapText(work.department)} · ${escapeMapText(establishmentCategory(work))}</small>`, { direction: "top" })
           .on("click", () => onSelect(work))
           .addTo(group);
       }
@@ -57,7 +109,7 @@ export default function WorksMap({ works, onSelect, compact = false }: Props) {
     }
     renderMap();
     return () => { cancelled = true; };
-  }, [works, onSelect, compact]);
+  }, [visibleMapWorks, onSelect, compact]);
 
   useEffect(() => () => {
     layerRef.current?.remove();
@@ -66,5 +118,28 @@ export default function WorksMap({ works, onSelect, compact = false }: Props) {
     mapRef.current = null;
   }, []);
 
-  return <div ref={containerRef} className={compact ? "works-map-canvas compact" : "works-map-canvas"} aria-label={`Mapa interativo com ${works.length} obras`} />;
+  const mapCanvas = <div ref={containerRef} className={compact ? "works-map-canvas compact" : "works-map-canvas"} aria-label={`Mapa interativo com ${visibleMapWorks.length} obras`} />;
+  if (compact) return mapCanvas;
+
+  return <div className="works-map-shell">
+    <div className="map-filter-panel" aria-label="Filtros do mapa">
+      <div className="map-status-buttons" role="group" aria-label="Separar obras por status">
+        {mapStatuses.map((item) => {
+          const marker = item === "Todas" ? null : statusMarker[item];
+          const count = item === "Todas" ? works.length : (statusCounts[item] ?? 0);
+          return <button key={item} className={mapStatus === item ? "active" : ""} data-map-status={item} onClick={() => setMapStatus(item)}>
+            {marker && <i className={`map-filter-icon ${marker.className}`} aria-hidden="true">{marker.symbol}</i>}
+            <span>{item}<small>{count}</small></span>
+          </button>;
+        })}
+      </div>
+      <div className="map-select-filters">
+        <label><span>Secretaria</span><select value={department} onChange={(event) => setDepartment(event.target.value)}>{departments.map((item) => <option key={item}>{item}</option>)}</select></label>
+        <label><span>Tipo de estabelecimento</span><select value={category} onChange={(event) => setCategory(event.target.value)}>{categories.map((item) => <option key={item}>{item}</option>)}</select><small>Categoria estimada pelo nome da obra.</small></label>
+        <button className="map-clear-filters" onClick={() => { setMapStatus("Todas"); setDepartment("Todas"); setCategory("Todas"); }}>Limpar filtros</button>
+        <strong className="map-visible-count" aria-live="polite">{visibleMapWorks.length} no mapa</strong>
+      </div>
+    </div>
+    {mapCanvas}
+  </div>;
 }

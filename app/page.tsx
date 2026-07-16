@@ -300,7 +300,7 @@ export default function Home() {
       </section>
 
       <section className="map-section" id="mapa">
-        <div className="map-copy"><span className="eyebrow">Visão por território</span><h2>Localização real das obras</h2><p>O mapa mostra as obras encontradas pelos filtros atuais. Use o zoom, mova o mapa e clique em um ponto para abrir os detalhes.</p><div className="map-legend"><span><i className="legend-blue" />Em andamento</span><span><i className="legend-green" />Concluída</span><span><i className="legend-orange" />Paralisada</span></div><button onClick={() => explore()}>Alterar filtros da consulta →</button></div>
+        <div className="map-copy"><span className="eyebrow">Visão por território</span><h2>Localização real das obras</h2><p>Filtre o mapa por situação, secretaria ou tipo de estabelecimento. Use o zoom, mova o mapa e clique em um ícone para abrir os detalhes.</p><div className="map-legend"><span><i className="map-filter-icon andamento">↗</i>Em andamento</span><span><i className="map-filter-icon concluida">✓</i>Concluída</span><span><i className="map-filter-icon paralisada">×</i>Paralisada</span></div><button onClick={() => explore()}>Alterar filtros da consulta →</button></div>
         <div className="large-map"><WorksMap works={filtered} onSelect={(work) => setSelected(work as Work)} /></div>
       </section>
 
