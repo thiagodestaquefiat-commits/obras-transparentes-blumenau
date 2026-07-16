@@ -36,7 +36,7 @@ export default function WorksMap({ works, onSelect, compact = false }: Props) {
       if (cancelled || !containerRef.current) return;
       const L = module.default;
       if (!mapRef.current) {
-        mapRef.current = L.map(containerRef.current, { scrollWheelZoom: false, zoomControl: true }).setView([-26.915, -49.07], 12);
+        mapRef.current = L.map(containerRef.current, { scrollWheelZoom: true, zoomControl: true, touchZoom: true, doubleClickZoom: true }).setView([-26.915, -49.07], 12);
         L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>', maxZoom: 19 }).addTo(mapRef.current);
       }
       if (layerRef.current) layerRef.current.remove();
