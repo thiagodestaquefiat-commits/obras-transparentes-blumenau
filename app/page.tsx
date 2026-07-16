@@ -42,6 +42,7 @@ const works = engegovData.works as Work[];
 const undatedCount = works.filter((work) => !work.knownDates.length).length;
 
 const statuses = ["Todas", "Em andamento", "Concluída", "Paralisada"];
+const departments = ["Todas", ...Array.from(new Set(works.map((work) => work.department).filter(Boolean))).sort()];
 const pageSize = 20;
 const currentReferenceDate = "2026-07-15";
 const officialCurrentSummary = { "Em andamento": 106, "Concluída": 371, Paralisada: 6 };
@@ -62,6 +63,7 @@ function formatCurrency(value: number | null) {
 export default function Home() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("Todas");
+  const [department, setDepartment] = useState("Todas");
   const [dashboardStartDate, setDashboardStartDate] = useState("2022-01-01");
   const [dashboardEndDate, setDashboardEndDate] = useState(currentReferenceDate);
   const [dashboardIncludeUndated, setDashboardIncludeUndated] = useState(true);
@@ -84,11 +86,12 @@ export default function Home() {
     const term = query.trim().toLocaleLowerCase("pt-BR");
     const matches = works.filter((work) => {
       const matchesStatus = status === "Todas" || work.status === status;
+      const matchesDepartment = department === "Todas" || work.department === department;
       const matchesQuery = !term || `${work.id} ${work.title} ${work.address} ${work.department}`.toLocaleLowerCase("pt-BR").includes(term);
       const matchesPeriod = work.knownDates.length
         ? work.knownDates.some((date) => date >= startDate && date <= endDate)
         : includeUndated;
-      return periodValid && matchesStatus && matchesQuery && matchesPeriod;
+      return periodValid && matchesStatus && matchesDepartment && matchesQuery && matchesPeriod;
     });
     if (!nearbyEnabled || !userLocation) return matches;
     return matches
@@ -96,7 +99,7 @@ export default function Home() {
       .filter(({ distance }) => distance <= radiusKm)
       .sort((first, second) => first.distance - second.distance)
       .map(({ work }) => work);
-  }, [query, status, startDate, endDate, includeUndated, periodValid, nearbyEnabled, userLocation, radiusKm]);
+  }, [query, status, department, startDate, endDate, includeUndated, periodValid, nearbyEnabled, userLocation, radiusKm]);
 
   const isOfficialDashboard = dashboardStartDate === "2022-01-01" && dashboardEndDate === currentReferenceDate && dashboardIncludeUndated;
   const dashboardWorks = useMemo(() => works.filter((work) => work.knownDates.length
@@ -158,7 +161,7 @@ export default function Home() {
 
   function exportMetadata() {
     const proximity = nearbyEnabled && userLocation ? `; raio de ${radiusKm} km` : "";
-    return `${filtered.length} obras; período de ${startDate.split("-").reverse().join("/")} a ${endDate.split("-").reverse().join("/")}; situação: ${status}${query ? `; busca: ${query}` : ""}${proximity}. Gerado em 15/07/2026.`;
+    return `${filtered.length} obras; período de ${startDate.split("-").reverse().join("/")} a ${endDate.split("-").reverse().join("/")}; situação: ${status}; secretaria: ${department}${query ? `; busca: ${query}` : ""}${proximity}. Gerado em 15/07/2026.`;
   }
 
   function exportExcel() {
@@ -276,11 +279,12 @@ export default function Home() {
           <div className="status-tabs" aria-label="Filtrar por situação">
             {statuses.map((item) => <button key={item} className={status === item ? "active" : ""} onClick={() => { setStatus(item); setPage(1); }}>{item}</button>)}
           </div>
+          <label className="department-filter"><span>Secretaria</span><select value={department} onChange={(event) => { setDepartment(event.target.value); setPage(1); }} aria-label="Filtrar por secretaria">{departments.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
         </div>
 
         <div className="export-bar"><div><strong>Baixar resultados</strong><small>O arquivo respeita todos os filtros e o período selecionado.</small></div><button onClick={exportPdf} disabled={!filtered.length}>PDF</button><button onClick={exportExcel} disabled={!filtered.length}>Excel (.xls)</button><span aria-live="polite">{exportMessage}</span></div>
 
-        <div className="result-count"><strong>{filtered.length}</strong> de {works.length} obras encontradas · período de {startDate.split("-").reverse().join("/")} a {endDate.split("-").reverse().join("/")}{nearbyEnabled && userLocation ? ` · até ${radiusKm} km de você` : ""}</div>
+        <div className="result-count"><strong>{filtered.length}</strong> de {works.length} obras encontradas · período de {startDate.split("-").reverse().join("/")} a {endDate.split("-").reverse().join("/")}{department !== "Todas" ? ` · secretaria ${department}` : ""}{nearbyEnabled && userLocation ? ` · até ${radiusKm} km de você` : ""}</div>
         <div className="work-list">
           {visibleWorks.map((work, index) => (
             <article className="work-card" key={`${work.id}-${(currentPage - 1) * pageSize + index}`}>
@@ -294,7 +298,7 @@ export default function Home() {
               <div className="work-action">{distanceFromUser(work) !== null && <strong className="distance-label">⌖ {distanceFromUser(work)!.toFixed(1).replace(".", ",")} km de você</strong>}<small>{work.referenceDateLabel ? `Último registro em ${work.referenceDateLabel}` : "Data não informada"}</small><button onClick={() => setSelected(work)}>Ver detalhes <span>→</span></button></div>
             </article>
           ))}
-          {!filtered.length && <div className="empty"><strong>Nenhuma obra encontrada neste período</strong><p>Tente ampliar as datas, retirar outro filtro ou incluir as obras sem data informada.</p><button onClick={() => { setQuery(""); setStatus("Todas"); setIncludeUndated(true); setPage(1); }}>Limpar busca e situação</button></div>}
+          {!filtered.length && <div className="empty"><strong>Nenhuma obra encontrada neste período</strong><p>Tente ampliar as datas, retirar outro filtro ou incluir as obras sem data informada.</p><button onClick={() => { setQuery(""); setStatus("Todas"); setDepartment("Todas"); setIncludeUndated(true); setPage(1); }}>Limpar filtros</button></div>}
         </div>
         {filtered.length > pageSize && <nav className="pagination" aria-label="Paginação das obras"><button disabled={currentPage === 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>← Anterior</button><span>Página <strong>{currentPage}</strong> de {totalPages}</span><button disabled={currentPage === totalPages} onClick={() => setPage((value) => Math.min(totalPages, value + 1))}>Próxima →</button></nav>}
       </section>
